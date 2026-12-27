@@ -15,6 +15,9 @@ Gerenciador de monitores para Linux em sessões **X11**, com interface gráfica 
 - Brilho digital pelo XRandR.
 - Ajuste independente dos canais vermelho, verde e azul.
 - Ajustes rápidos: Natural, Pouca luz azul, Luz azul reduzida, Luz azul mínima, Quase sem azul, Canal azul desligado, Baixo brilho, Noite, Âmbar e Sépia.
+- Os sliders RGB e de brilho alteram somente os valores exibidos; não modificam a tela enquanto são movimentados.
+- Um único botão, **Aplicar e salvar cores**, aplica o ajuste manual, um preset padrão ou as cores de um perfil personalizado salvo/importado.
+- Depois da confirmação temporizada, a configuração de cor aplicada é salva automaticamente e restaurada nos controles na próxima abertura.
 
 ### Perfis completos
 - Um único gerenciador de perfis para geometria e cores.
