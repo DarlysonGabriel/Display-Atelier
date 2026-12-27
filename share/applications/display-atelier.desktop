@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Display Atelier
+GenericName=Configurações de monitor
+Comment=Gerencie monitores, resolução, orientação e filtros de cor no X11
+Exec=display-atelier
+Icon=display-atelier
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=monitor;display;resolution;brightness;color;xrandr;
