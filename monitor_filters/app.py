@@ -276,7 +276,7 @@ class DisplayAtelier:
                     if math.isfinite(value):
                         var.set(max(0.05, min(1.0 if key == "brightness" else 1.5, value)))
                 saved_color_preset = saved_profile.get("color_preset")
-                if saved_color_preset in getattr(self, "_color_preset_entries", {}):
+                if saved_color_preset == "Ajuste manual" or saved_color_preset in getattr(self, "_color_preset_entries", {}):
                     self.color_preset_var.set(saved_color_preset)
                     self.last_applied_color_preset = saved_color_preset
                 self.monitor_hint.configure(text=self._monitor_hint())
@@ -678,7 +678,7 @@ class DisplayAtelier:
         brand.pack(fill="x", padx=20, pady=(18, 8))
         tk.Label(brand, text="◧", bg=PANEL, fg=FG,
                  font=("Sans", 34, "bold")).pack(side="left", padx=(0, 14))
-        title_area = tk.Frame(brand, bg="#202020")
+        title_area = tk.Frame(brand, bg=PANEL)
         title_area.pack(side="left", fill="x", expand=True)
         tk.Label(title_area, text="DISPLAY ATELIER", bg=PANEL, fg=FG,
                  font=("Sans", 17, "bold")).pack(anchor="w")
