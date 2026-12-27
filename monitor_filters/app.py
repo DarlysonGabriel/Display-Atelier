@@ -275,9 +275,10 @@ class DisplayAtelier:
                     value = float(saved_rgb.get(key, 1.0))
                     if math.isfinite(value):
                         var.set(max(0.05, min(1.0 if key == "brightness" else 1.5, value)))
-                if saved_profile.get("color_preset") in BUILTIN_PRESETS:
-                    self.color_preset_var.set(saved_profile["color_preset"])
-                    self.last_applied_color_preset = saved_profile["color_preset"]
+                saved_color_preset = saved_profile.get("color_preset")
+                if saved_color_preset in getattr(self, "_color_preset_entries", {}):
+                    self.color_preset_var.set(saved_color_preset)
+                    self.last_applied_color_preset = saved_color_preset
                 self.monitor_hint.configure(text=self._monitor_hint())
                 self.status_var.set("Último perfil carregado nos controles. Aplique para alterar a tela.")
             except (ValueError, RuntimeError, tk.TclError, TypeError) as exc:
@@ -392,7 +393,6 @@ class DisplayAtelier:
 
         footer = tk.Frame(self.content, bg=BG)
         footer.pack(fill="x", padx=26, pady=(0, 8))
-        ttk.Button(footer, text="Restaurar cores", command=self.reset_colors).pack(side="left")
         ttk.Button(footer, text="Aplicar perfil completo", style="Accent.TButton",
                    command=lambda: self.apply_profile(self.current_profile())).pack(side="right", padx=(8, 0))
         ttk.Button(footer, text="Salvar configuração", command=self.save_current).pack(side="right")
@@ -485,19 +485,45 @@ class DisplayAtelier:
         row.pack(fill="x", padx=16, pady=(0, 15))
         self.color_preset_var = tk.StringVar(value="Natural")
         self.last_applied_color_preset = "Natural"
-        combo = ttk.Combobox(row, textvariable=self.color_preset_var,
-                             values=list(BUILTIN_PRESETS), state="readonly")
-        combo.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ttk.Button(row, text="Aplicar preset", style="Accent.TButton",
-                   command=self.apply_color_preset).pack(side="left")
+        self._loading_color_values = False
+        self.color_preset_box = ttk.Combobox(
+            row, textvariable=self.color_preset_var,
+            values=self._color_preset_options(), state="readonly"
+        )
+        self.color_preset_box.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(row, text="Aplicar e salvar cores", style="Accent.TButton",
+                   command=self.apply_selected_colors, width=22).pack(side="left")
 
         controls = self._card(self.color_tab)
         controls.pack(fill="both", expand=True, pady=(0, 10))
-        self._section_title(controls, "Ajuste fino", "Brilho digital e ganho de cada canal RGB.")
+        self._section_title(controls, "Ajuste fino", "Os sliders apenas alteram os valores. Use «Aplicar e salvar cores» para aplicar e guardar a configuração.")
         self._add_slider(controls, "brightness", "Brilho digital", "Reduz a intensidade geral da imagem", 0.05, 1.0)
         self._add_slider(controls, "red", "Vermelho", "Ganho do canal vermelho", 0.05, 1.5)
         self._add_slider(controls, "green", "Verde", "Ganho do canal verde", 0.05, 1.5)
         self._add_slider(controls, "blue", "Azul", "Reduza para deixar a imagem mais quente", 0.05, 1.5)
+
+    def _color_preset_options(self):
+        entries = {name: ("builtin", values) for name, values in BUILTIN_PRESETS.items()}
+        custom_labels = []
+        for label, path in getattr(self, "_preset_paths", {}).items():
+            display = f"Personalizado · {label}"
+            suffix = 2
+            while display in entries:
+                display = f"Personalizado · {label} ({suffix})"
+                suffix += 1
+            entries[display] = ("file", path)
+            custom_labels.append(display)
+        self._color_preset_entries = entries
+        return ["Ajuste manual", *BUILTIN_PRESETS.keys(), *custom_labels]
+
+    def _refresh_color_preset_options(self):
+        if not hasattr(self, "color_preset_box"):
+            return
+        current = self.color_preset_var.get()
+        values = self._color_preset_options()
+        self.color_preset_box.configure(values=values)
+        if current not in values:
+            self.color_preset_var.set("Ajuste manual" if current == "Ajuste manual" else "Natural")
 
     def _add_slider(self, parent, key, title, desc, low, high):
         row = tk.Frame(parent, bg=PANEL)
@@ -511,11 +537,14 @@ class DisplayAtelier:
         tk.Label(row, text=desc, bg=PANEL, fg=MUTED, font=("Sans", 8)).pack(anchor="w")
         def changed(raw):
             value.configure(text=f"{float(raw):.2f}")
+            if not self._loading_color_values:
+                self.color_preset_var.set("Ajuste manual")
+                self.status_var.set(
+                    "Ajustes de cor modificados. Clique em «Aplicar e salvar cores» para aplicar."
+                )
         scale = ttk.Scale(row, from_=low, to=high, variable=self.vars[key],
                           orient="horizontal", command=changed)
         scale.pack(fill="x", pady=(2, 4))
-        scale.bind("<ButtonRelease-1>", lambda _event: self.apply_colors())
-        scale.bind("<KeyRelease>", lambda _event: self.apply_colors())
 
     def mode_box_values(self):
         return self.monitors[self.output]["modes"]
@@ -643,24 +672,24 @@ class DisplayAtelier:
         dialog.resizable(False, False)
         dialog.configure(bg=BG)
 
-        banner = tk.Frame(dialog, bg="#202020", highlightbackground=BORDER, highlightthickness=1)
+        banner = tk.Frame(dialog, bg=PANEL, highlightbackground=BORDER, highlightthickness=1)
         banner.pack(fill="x", padx=12, pady=(12, 8))
-        brand = tk.Frame(banner, bg="#202020")
+        brand = tk.Frame(banner, bg=PANEL)
         brand.pack(fill="x", padx=20, pady=(18, 8))
-        tk.Label(brand, text="◧", bg="#202020", fg=FG,
+        tk.Label(brand, text="◧", bg=PANEL, fg=FG,
                  font=("Sans", 34, "bold")).pack(side="left", padx=(0, 14))
         title_area = tk.Frame(brand, bg="#202020")
         title_area.pack(side="left", fill="x", expand=True)
-        tk.Label(title_area, text="DISPLAY ATELIER", bg="#202020", fg=FG,
+        tk.Label(title_area, text="DISPLAY ATELIER", bg=PANEL, fg=FG,
                  font=("Sans", 17, "bold")).pack(anchor="w")
-        tk.Label(title_area, text="MONITOR CONTROL CENTER  /  X11", bg="#202020", fg=MUTED,
+        tk.Label(title_area, text="MONITOR CONTROL CENTER  /  X11", bg=PANEL, fg=MUTED,
                  font=("Sans", 8, "bold")).pack(anchor="w", pady=(3, 0))
         tk.Label(banner, text="Controle de monitor, imagem e cor em um só lugar.",
-                 bg="#202020", fg=FG, justify="left", wraplength=440,
+                 bg=PANEL, fg=FG, justify="left", wraplength=440,
                  font=("Sans", 10)).pack(fill="x", padx=22, pady=(5, 18))
 
-        content = tk.Frame(dialog, bg=BG)
-        content.pack(fill="both", expand=True, padx=22, pady=(4, 8))
+        content = tk.Frame(dialog, bg=PANEL, highlightbackground=BORDER, highlightthickness=1)
+        content.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         sections = (
             ("Por que foi criado", "O Display Atelier nasceu para oferecer no Linux/X11 uma forma gráfica, direta e independente de controlar a configuração dos monitores — incluindo ajustes de cor que normalmente ficam espalhados por ferramentas diferentes."),
             ("Criadores", "Idealizado e desenvolvido por Darlyson Gabriel, em colaboração com ChatGPT (OpenAI)."),
@@ -673,10 +702,10 @@ class DisplayAtelier:
             ))),
         )
         for heading, description in sections:
-            tk.Label(content, text=heading.upper(), bg=BG, fg=ACCENT,
-                     font=("Sans", 8, "bold")).pack(anchor="w", pady=(8, 3))
-            tk.Label(content, text=description, bg=BG, fg=FG, justify="left",
-                     anchor="w", wraplength=470, font=("Sans", 9)).pack(fill="x")
+            tk.Label(content, text=heading.upper(), bg=PANEL, fg=FG,
+                     font=("Sans", 9, "bold")).pack(anchor="w", padx=14, pady=(10, 3))
+            tk.Label(content, text=description, bg=PANEL, fg=MUTED, justify="left",
+                     anchor="w", wraplength=470, font=("Sans", 9)).pack(fill="x", padx=14)
 
         footer = tk.Frame(dialog, bg=BG)
         footer.pack(fill="x", padx=18, pady=(4, 14))
@@ -771,7 +800,8 @@ class DisplayAtelier:
                 self.status_var.set("Alteração de cores revertida; valores anteriores restaurados.")
                 return
             self.last_applied_color_preset = self.color_preset_var.get()
-            self.status_var.set(f"Esquema de cores mantido em {self.output}.")
+            if self.save_current():
+                self.status_var.set(f"Esquema de cores aplicado e salvo para a próxima abertura em {self.output}.")
         except Exception as exc:
             if previous is not None:
                 try:
@@ -849,9 +879,15 @@ class DisplayAtelier:
             for key, value in normalized.items():
                 self.vars[key].set(value)
             color_preset = profile.get("color_preset")
-            if color_preset in BUILTIN_PRESETS:
-                self.color_preset_var.set(color_preset)
-                self.last_applied_color_preset = color_preset
+            custom_label = f"Personalizado · {profile.get('name', '')}"
+            if color_preset in getattr(self, "_color_preset_entries", {}):
+                selected_color_preset = color_preset
+            elif custom_label in getattr(self, "_color_preset_entries", {}):
+                selected_color_preset = custom_label
+            else:
+                selected_color_preset = "Ajuste manual"
+            self.color_preset_var.set(selected_color_preset)
+            self.last_applied_color_preset = selected_color_preset
             self.monitor_hint.configure(text=self._monitor_hint())
             self.status_var.set(f"Perfil «{profile.get('name', 'Personalizado')}» aplicado e confirmado.")
         except Exception as exc:
@@ -865,20 +901,56 @@ class DisplayAtelier:
                 raise RuntimeError(f"{exc}\nTambém falhou a restauração do estado anterior: {rollback_error}") from exc
             raise
 
-    def apply_color_preset(self):
-        name = self.color_preset_var.get()
-        values = BUILTIN_PRESETS.get(name)
-        if not values:
+    def apply_selected_colors(self):
+        selected = self.color_preset_var.get()
+        if selected == "Ajuste manual":
+            self.apply_colors()
             return
-        for key, value in values.items():
-            self.vars[key].set(value)
-        self.apply_colors()
+
+        entry = self._color_preset_entries.get(selected)
+        if entry is None:
+            messagebox.showwarning(APP_NAME, "Selecione um preset de cor válido.", parent=self.root)
+            return
+
+        try:
+            kind, source = entry
+            if kind == "builtin":
+                color = source
+            else:
+                profile = load_json(source)
+                if profile.get("format") != "display-atelier-preset":
+                    raise ValueError("O arquivo selecionado não é um perfil válido do Display Atelier.")
+                color = profile.get("color", {})
+                if not isinstance(color, dict):
+                    raise ValueError("A seção de cores do perfil está inválida.")
+
+            limits = {"brightness": (0.05, 1.0), "red": (0.05, 1.5),
+                      "green": (0.05, 1.5), "blue": (0.05, 1.5)}
+            normalized = {}
+            for key, (minimum, maximum) in limits.items():
+                value = float(color.get(key, 1.0))
+                if not math.isfinite(value) or not minimum <= value <= maximum:
+                    raise ValueError(f"O valor de {key} está fora do intervalo permitido.")
+                normalized[key] = value
+
+            self._loading_color_values = True
+            try:
+                for key, value in normalized.items():
+                    self.vars[key].set(value)
+            finally:
+                self._loading_color_values = False
+            self.apply_colors()
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.color_preset_var.set(self.last_applied_color_preset)
+            messagebox.showerror(APP_NAME, f"Não foi possível aplicar o preset de cor:\n{exc}", parent=self.root)
+            self.status_var.set(f"Erro ao carregar preset de cor: {exc}")
+
+    def apply_color_preset(self):
+        self.apply_selected_colors()
 
     def reset_colors(self):
-        for var in self.vars.values():
-            var.set(1.0)
         self.color_preset_var.set("Natural")
-        self.apply_colors()
+        self.apply_selected_colors()
 
     def current_profile(self) -> dict:
         return {
@@ -991,6 +1063,7 @@ class DisplayAtelier:
         if hasattr(self, "preset_box"):
             values = self.list_saved_presets()
             self.preset_box.configure(values=values)
+            self._refresh_color_preset_options()
             if select_path is not None:
                 for label, path in self._preset_paths.items():
                     if path.resolve() == select_path.resolve():
@@ -1022,7 +1095,7 @@ class DisplayAtelier:
             self.preset_var.set("")
             self.status_var.set(f"Perfil excluído: {selected}")
 
-    def save_current(self):
+    def save_current(self) -> bool:
         try:
             # Persist only the last actually applied state, never an unconfirmed
             # value that happens to remain selected in a combobox or slider.
@@ -1039,8 +1112,10 @@ class DisplayAtelier:
             profile["color_preset"] = getattr(self, "last_applied_color_preset", "Natural")
             save_json(CONFIG_FILE, profile)
             self.status_var.set(f"Última configuração aplicada salva em {CONFIG_FILE}")
+            return True
         except (OSError, RuntimeError, ValueError) as exc:
             messagebox.showerror(APP_NAME, str(exc), parent=self.root)
+            return False
 
     def close(self):
         self.save_current()
